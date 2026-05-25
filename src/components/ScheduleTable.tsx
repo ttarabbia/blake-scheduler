@@ -18,6 +18,8 @@ function getStatusColor(status: CellStatus): string {
     case 'requested_both_off': return '#fff9c4';
     case 'requested_shift1_off': return '#f0f4c3';
     case 'requested_shift2_off': return '#f0f4c3';
+    case 'requested_shift1': return '#c8e6ff';
+    case 'requested_shift2': return '#b3d9ff';
     case 'off_shift1': return '#ffe0b2';
     case 'off_shift2': return '#ffe0b2';
     case 'unassigned': return '#f5f5f5';

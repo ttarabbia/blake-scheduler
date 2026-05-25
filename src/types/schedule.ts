@@ -10,7 +10,9 @@ export type ConstraintType =
   | 'off_both_shifts'
   | 'requested_both_off'
   | 'requested_shift1_off'
-  | 'requested_shift2_off';
+  | 'requested_shift2_off'
+  | 'requested_shift1'
+  | 'requested_shift2';
 
 export type AssignmentType = 'scheduled_shift1' | 'scheduled_shift2' | 'unassigned';
 
@@ -44,7 +46,10 @@ export interface OptimizerConfig {
     clumpingBonus: number;
     coveragePenalty: number;
     requestedOffPenalty: number;
+    requestedShiftBonus: number;
+    nonPreferredDayPenalty: number;
   };
+  nurseDayPreferences?: Record<Nurse, number[]>;
 }
 
 export const DEFAULT_CONFIG: OptimizerConfig = {
@@ -55,5 +60,7 @@ export const DEFAULT_CONFIG: OptimizerConfig = {
     clumpingBonus: -10,
     coveragePenalty: 10000,
     requestedOffPenalty: 20,
+    requestedShiftBonus: -15,
+    nonPreferredDayPenalty: 10,
   },
 };

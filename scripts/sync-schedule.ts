@@ -6,7 +6,7 @@ const SPREADSHEET_ID = '1KGiqF_fUYNQRLcSaoQVGIbHUL353TjhSmxqfbKvB4sY';
 const SHEET_NAME = 'Schedule';
 const HEADER_ROW = 5;
 const NURSE_COL_START = 4;
-const REQ_COL = 3;
+const PTO_COL = 3;
 
 type CellMeta = { original: string; colIndex: number };
 
@@ -42,7 +42,25 @@ function readConfig(): OptimizerConfig {
       (weights as any)[key] = val;
     }
   }
-  return { weights };
+
+  const prefResponse = gws([
+    'sheets', 'spreadsheets', 'values', 'get',
+    '--params', JSON.stringify({
+      spreadsheetId: SPREADSHEET_ID,
+      range: 'Config!E3:G10',
+    }),
+  ]);
+  const prefRows = prefResponse.values ?? [];
+  const nurseDayPreferences: Record<string, number[]> = {};
+  for (const row of prefRows) {
+    const name = (row[0] ?? '').trim();
+    const daysStr = (row[1] ?? '').trim();
+    if (name && daysStr) {
+      nurseDayPreferences[name] = daysStr.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n));
+    }
+  }
+
+  return { weights, nurseDayPreferences };
 }
 
 function readTodayDate(): string | null {
@@ -71,7 +89,7 @@ function readSheetRows(): string[][] {
 function parseSchedule(rows: string[][], today: string | null): { schedule: Schedule; cellMeta: Map<string, CellMeta[][]>; pastDateCount: number } {
   const nurseCount = NURSES.length;
 
-  const dayMap = new Map<string, { shift1: CellMeta[]; shift2: CellMeta[]; req1: string; req2: string; dayName: string }>();
+  const dayMap = new Map<string, { shift1: CellMeta[]; shift2: CellMeta[]; pto1: string; pto2: string; dayName: string }>();
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -84,15 +102,15 @@ function parseSchedule(rows: string[][], today: string | null): { schedule: Sche
     }
 
     if (!dayMap.has(date)) {
-      dayMap.set(date, { shift1: [], shift2: [], req1: '1', req2: '1', dayName });
+      dayMap.set(date, { shift1: [], shift2: [], pto1: '1', pto2: '1', dayName });
     }
     const entry = dayMap.get(date)!;
     if (shift === 1) {
       entry.shift1 = cells;
-      entry.req1 = row[REQ_COL] ?? '1';
+      entry.pto1 = row[PTO_COL] ?? '1';
     } else {
       entry.shift2 = cells;
-      entry.req2 = row[REQ_COL] ?? '1';
+      entry.pto2 = row[PTO_COL] ?? '1';
     }
   }
 
@@ -130,22 +148,34 @@ function parseSchedule(rows: string[][], today: string | null): { schedule: Sche
           assignments[nurse] = 'scheduled_shift1';
         } else if (s2 === '2') {
           assignments[nurse] = 'scheduled_shift2';
-        } else if (su === 'REQ' && su2 === 'REQ') {
+        } else if (su === 'PTO' && su2 === 'PTO') {
           assignments[nurse] = 'requested_both_off';
-        } else if (su === 'REQ') {
+        } else if (su === 'PTO') {
           assignments[nurse] = 'requested_shift1_off';
-        } else if (su2 === 'REQ') {
+        } else if (su2 === 'PTO') {
           assignments[nurse] = 'requested_shift2_off';
+        } else if (su === 'WANT' && su2 === 'WANT') {
+          assignments[nurse] = 'requested_shift1';
+        } else if (su === 'WANT') {
+          assignments[nurse] = 'requested_shift1';
+        } else if (su2 === 'WANT') {
+          assignments[nurse] = 'requested_shift2';
         } else {
           assignments[nurse] = 'unassigned';
         }
       } else {
-        if (su === 'REQ' && su2 === 'REQ') {
+        if (su === 'PTO' && su2 === 'PTO') {
           assignments[nurse] = 'requested_both_off';
-        } else if (su === 'REQ') {
+        } else if (su === 'PTO') {
           assignments[nurse] = 'requested_shift1_off';
-        } else if (su2 === 'REQ') {
+        } else if (su2 === 'PTO') {
           assignments[nurse] = 'requested_shift2_off';
+        } else if (su === 'WANT' && su2 === 'WANT') {
+          assignments[nurse] = 'requested_shift1';
+        } else if (su === 'WANT') {
+          assignments[nurse] = 'requested_shift1';
+        } else if (su2 === 'WANT') {
+          assignments[nurse] = 'requested_shift2';
         } else {
           assignments[nurse] = 'unassigned';
         }
@@ -157,8 +187,8 @@ function parseSchedule(rows: string[][], today: string | null): { schedule: Sche
       isHoliday: false,
       isWeekend,
       assignments,
-      requiredShift1: parseInt(entry.req1, 10) || 1,
-      requiredShift2: parseInt(entry.req2, 10) || 1,
+      requiredShift1: parseInt(entry.pto1, 10) || 1,
+      requiredShift2: parseInt(entry.pto2, 10) || 1,
     });
 
     cellMeta.set(date, [entry.shift1, entry.shift2]);
@@ -203,16 +233,20 @@ function buildWriteValues(
 
       if (isHard(su1)) {
         row1.push(orig1);
-      } else if (su1 === 'REQ') {
-        row1.push(assignment === 'scheduled_shift1' ? '1' : 'REQ');
+      } else if (su1 === 'PTO') {
+        row1.push(assignment === 'scheduled_shift1' ? '1' : 'PTO');
+      } else if (su1 === 'WANT') {
+        row1.push(assignment === 'scheduled_shift1' ? '1' : 'WANT');
       } else {
         row1.push(assignment === 'scheduled_shift1' ? '1' : '');
       }
 
       if (isHard(su2)) {
         row2.push(orig2);
-      } else if (su2 === 'REQ') {
-        row2.push(assignment === 'scheduled_shift2' ? '2' : 'REQ');
+      } else if (su2 === 'PTO') {
+        row2.push(assignment === 'scheduled_shift2' ? '2' : 'PTO');
+      } else if (su2 === 'WANT') {
+        row2.push(assignment === 'scheduled_shift2' ? '2' : 'WANT');
       } else {
         row2.push(assignment === 'scheduled_shift2' ? '2' : '');
       }

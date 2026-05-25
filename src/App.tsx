@@ -16,6 +16,8 @@ const STATUS_OPTIONS: { value: CellStatus; label: string }[] = [
   { value: 'requested_shift2_off', label: 'Requested Shift 2 Off' },
   { value: 'off_shift1', label: 'Off Shift 1' },
   { value: 'off_shift2', label: 'Off Shift 2' },
+  { value: 'requested_shift1', label: 'Wants Shift 1' },
+  { value: 'requested_shift2', label: 'Wants Shift 2' },
 ];
 
 function App() {

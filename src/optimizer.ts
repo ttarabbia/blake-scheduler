@@ -71,6 +71,9 @@ export function optimizeSchedule(
         if (status === 'requested_shift1_off' || status === 'requested_both_off') {
           cost1 += config.weights.requestedOffPenalty;
         }
+        if (status === 'requested_shift1') {
+          cost1 += config.weights.requestedShiftBonus;
+        }
         model.variables[v1] = { [`coverage_d${d}_s1`]: 1, cost: cost1 };
         model.ints[v1] = 1;
       }
@@ -78,6 +81,9 @@ export function optimizeSchedule(
         let cost2 = 0;
         if (status === 'requested_shift2_off' || status === 'requested_both_off') {
           cost2 += config.weights.requestedOffPenalty;
+        }
+        if (status === 'requested_shift2') {
+          cost2 += config.weights.requestedShiftBonus;
         }
         model.variables[v2] = { [`coverage_d${d}_s2`]: 1, cost: cost2 };
         model.ints[v2] = 1;
@@ -146,6 +152,58 @@ export function optimizeSchedule(
     }
   }
 
+  // Each nurse must work at least 3 shifts per ISO week
+  const weekDays = new Map<string, number[]>();
+  for (let d = 0; d < days.length; d++) {
+    const date = new Date(days[d].date + 'T00:00:00');
+    const dayNum = date.getDay();
+    date.setDate(date.getDate() + (4 - dayNum));
+    const year = date.getFullYear();
+    const week = Math.ceil((((date.getTime() - new Date(year, 0, 1).getTime()) / 86400000) + 1) / 7);
+    const wk = `${year}-W${String(week).padStart(2, '0')}`;
+    if (!weekDays.has(wk)) weekDays.set(wk, []);
+    weekDays.get(wk)!.push(d);
+  }
+  for (const [wk, dayIndices] of weekDays) {
+    for (const nurse of nurses) {
+      let maxPossible = 0;
+      for (const d of dayIndices) {
+        const status = days[d].assignments[nurse];
+        if (status === 'sick' || status === 'vacation' || status === 'off_both_shifts') continue;
+        maxPossible++;
+      }
+      if (maxPossible < 3) continue;
+      model.constraints[`weekly_${wk}_${nurse}`] = { min: 3 };
+      for (const d of dayIndices) {
+        for (const prefix of ['s1', 's2']) {
+          const v = `x_d${d}_${prefix}_${nurse}`;
+          if (model.variables[v]) {
+            model.variables[v][`weekly_${wk}_${nurse}`] = 1;
+          }
+        }
+      }
+    }
+  }
+
+  const prefs = config.nurseDayPreferences;
+  if (prefs) {
+    for (let d = 0; d < days.length; d++) {
+      const dow = new Date(days[d].date + 'T00:00:00').getDay();
+      for (const nurse of nurses) {
+        const preferred = prefs[nurse];
+        if (!preferred || preferred.includes(dow)) continue;
+        const v1 = `x_d${d}_s1_${nurse}`;
+        const v2 = `x_d${d}_s2_${nurse}`;
+        if (model.variables[v1]) {
+          model.variables[v1].cost += config.weights.nonPreferredDayPenalty;
+        }
+        if (model.variables[v2]) {
+          model.variables[v2].cost += config.weights.nonPreferredDayPenalty;
+        }
+      }
+    }
+  }
+
   const totalSlots = days.reduce((sum, d) => sum + (d.requiredShift1 ?? 1) + (d.requiredShift2 ?? 1), 0);
   const idealPerNurse = totalSlots / nurses.length;
 
@@ -161,8 +219,8 @@ export function optimizeSchedule(
       if (blocked) continue;
       if (fixed) { fixedDays++; continue; }
 
-      const canWorkS1 = status === 'unassigned' || status === 'requested_shift1_off' || status === 'requested_both_off' || status === 'off_shift2';
-      const canWorkS2 = status === 'unassigned' || status === 'requested_shift2_off' || status === 'requested_both_off' || status === 'off_shift1';
+      const canWorkS1 = status === 'unassigned' || status === 'requested_shift1_off' || status === 'requested_both_off' || status === 'off_shift2' || status === 'requested_shift1' || status === 'requested_shift2';
+      const canWorkS2 = status === 'unassigned' || status === 'requested_shift2_off' || status === 'requested_both_off' || status === 'off_shift1' || status === 'requested_shift1' || status === 'requested_shift2';
       if (canWorkS1 || canWorkS2) availableDays++;
     }
 
